@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
-import { Download, Loader2, Sparkles, AlertCircle, LayoutTemplate, Columns } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { PDFViewer, PDFDownloadLink } from '@react-pdf/renderer';
+import { ResumeDocument, type ResumeDocumentData } from './ResumeTemplate';
+import { Download, Loader2, Sparkles, AlertCircle, LayoutTemplate, Columns, Eye } from 'lucide-react';
 
 interface ResumeEditorProps {
   resumeId: string;
@@ -14,7 +16,7 @@ export function ResumeEditor({ resumeId, jobId, onCancel }: ResumeEditorProps) {
   const [error, setError] = useState('');
 
   const [editedBullets, setEditedBullets] = useState<string[]>([]);
-  const [viewMode, setViewMode] = useState<'builder' | 'copilot'>('builder'); // Dual Mode!
+  const [viewMode, setViewMode] = useState<'builder' | 'copilot' | 'preview'>('builder');
 
   useEffect(() => {
     fetch('http://localhost:8080/api/tailor', {
@@ -38,9 +40,15 @@ export function ResumeEditor({ resumeId, jobId, onCancel }: ResumeEditorProps) {
       });
   }, [resumeId, jobId]);
 
-  const handleExport = () => {
-    window.print();
-  };
+  // Build the PDF data from the current editor state
+  const pdfData: ResumeDocumentData = useMemo(() => ({
+    name: resumeData?.name || '',
+    skills: resumeData?.skills || [],
+    experience: editedBullets,
+    education: resumeData?.education || [],
+    projects: resumeData?.projects || [],
+    certifications: resumeData?.certifications || [],
+  }), [resumeData, editedBullets]);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -76,7 +84,18 @@ export function ResumeEditor({ resumeId, jobId, onCancel }: ResumeEditorProps) {
               borderRadius: '6px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, transition: 'all 0.2s'
              }}
           >
-            <LayoutTemplate size={18} /> Clean Template Mode
+            <LayoutTemplate size={18} /> Editor
+          </button>
+          <button 
+            onClick={() => setViewMode('preview')}
+            style={{ 
+              display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', border: 'none', 
+              background: viewMode === 'preview' ? 'var(--primary)' : 'transparent',
+              color: viewMode === 'preview' ? '#fff' : 'var(--text-muted)',
+              borderRadius: '6px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, transition: 'all 0.2s'
+             }}
+          >
+            <Eye size={18} /> Live PDF Preview
           </button>
           <button 
             onClick={() => setViewMode('copilot')}
@@ -87,30 +106,39 @@ export function ResumeEditor({ resumeId, jobId, onCancel }: ResumeEditorProps) {
               borderRadius: '6px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 600, transition: 'all 0.2s'
              }}
           >
-            <Columns size={18} /> Side-by-Side Mode
+            <Columns size={18} /> Side-by-Side
           </button>
         </div>
 
-        <button className="btn-primary" onClick={handleExport} disabled={viewMode === 'copilot'}>
-          <Download size={18} /> Export PDF
-        </button>
+        {/* PDF Download Button */}
+        <PDFDownloadLink
+          document={<ResumeDocument data={pdfData} />}
+          fileName={`${(resumeData?.name || 'resume').replace(/\s+/g, '_')}_tailored.pdf`}
+          style={{ textDecoration: 'none' }}
+        >
+          {({ loading: pdfLoading }) => (
+            <button className="btn-primary" disabled={pdfLoading}>
+              {pdfLoading ? <Loader2 className="spin" size={18} /> : <Download size={18} />}
+              {pdfLoading ? 'Generating...' : 'Download PDF'}
+            </button>
+          )}
+        </PDFDownloadLink>
       </div>
 
-      {viewMode === 'builder' ? (
+      {viewMode === 'builder' && (
         // ============================================
-        // MODE 1: THE CLEAN WEB BUILDER (Printable ATS format)
+        // MODE 1: THE EDITOR (Editable text areas)
         // ============================================
         <div className="glass-panel" style={{ padding: '0', overflow: 'hidden' }}>
           <div className="no-print" style={{ padding: '30px', borderBottom: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '1.5rem', marginBottom: '10px' }}>
-              <Sparkles color="var(--primary)" /> Clean Template Builder
+              <Sparkles color="var(--primary)" /> Resume Editor
             </h2>
             <p style={{ color: 'var(--text-muted)' }}>
-              We've injected your AI rewrites directly into a clean, ATS-friendly framework. Tweak the textboxes below, then hit Export to generate a perfect PDF!
+              Edit your AI-optimized bullet points below. Switch to <strong>Live PDF Preview</strong> to see changes rendered in real-time as a downloadable PDF!
             </p>
           </div>
 
-          {/* Printable Document Node */}
           <div className="resume-document" style={{ display: 'flex', flexDirection: 'column', gap: '24px', padding: '40px' }}>
             {resumeData?.name && (
               <h1 className="print-element" style={{ color: 'var(--text-main)', borderBottom: '2px solid var(--border)', paddingBottom: '16px', fontSize: '2.5rem', margin: 0 }}>
@@ -186,63 +214,117 @@ export function ResumeEditor({ resumeId, jobId, onCancel }: ResumeEditorProps) {
             )}
           </div>
         </div>
-      ) : (
+      )}
+
+      {viewMode === 'preview' && (
         // ============================================
-        // MODE 2: THE SIDE-BY-SIDE COPILOT 
+        // MODE 2: LIVE PDF PREVIEW (Real-time rendering)
         // ============================================
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '30px', height: '800px' }}>
-          
-          {/* LEFT: Original PDF Embed */}
-          <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '16px', background: 'var(--bg-dark)', borderBottom: '1px solid var(--border)', textAlign: 'center', fontWeight: 'bold' }}>
-              Your Original Resume (PDF)
+        <div className="glass-panel" style={{ padding: '0', overflow: 'hidden' }}>
+          <div style={{ padding: '16px 30px', borderBottom: '1px solid var(--border)', background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <Eye size={20} color="var(--primary)" />
+            <div>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 600 }}>Live PDF Preview</h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                This is a real-time preview of your final PDF. Switch to Editor mode to make changes — they'll reflect here instantly.
+              </p>
             </div>
-            {/* Embed the PDF statically hosted by Go */}
-            <object 
-              data={`http://localhost:8080/uploads/${resumeId}.pdf`} 
-              type="application/pdf" 
-              width="100%" 
-              height="100%"
-              style={{ flexGrow: 1 }}
-            >
-              <p style={{ padding: '20px', textAlign: 'center' }}>PDF couldn't be loaded natively. Please check if the Go server is hosting static files.</p>
-            </object>
           </div>
+          <div style={{ height: '85vh', background: '#4a4a4a' }}>
+            <PDFViewer
+              width="100%"
+              height="100%"
+              showToolbar={true}
+              style={{ border: 'none' }}
+            >
+              <ResumeDocument data={pdfData} />
+            </PDFViewer>
+          </div>
+        </div>
+      )}
 
-          {/* RIGHT: AI Copilot Suggestions */}
-          <div className="glass-panel" style={{ padding: '30px', display: 'flex', flexDirection: 'column', gap: '20px', overflowY: 'auto' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '1.5rem', marginBottom: '10px' }}>
-              <Sparkles color="var(--primary)" /> AI Copilot Suggestions
-            </h2>
-            <p style={{ color: 'var(--text-muted)' }}>
-              Copy these optimized bullet points manually into your original document file if you prefer to retain your exact graphic layout!
-            </p>
-
-            {bullets.map((b, i) => (
-              <div key={i} style={{ background: 'var(--bg-dark)', padding: '20px', borderRadius: '12px', border: '1px solid var(--border)', overflow: 'hidden' }}>
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: '0.85rem', color: 'var(--text-muted)', background: 'rgba(0,0,0,0.2)' }}>
-                  Targeted Revision
-                </div>
-                <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <p style={{ fontSize: '1rem', lineHeight: '1.6', color: 'var(--text-main)', margin: 0 }}>
-                    {b.optimized}
-                  </p>
-                  <button 
-                    onClick={() => copyToClipboard(b.optimized)}
-                    style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', border: '1px solid #10b981', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontFamily: 'inherit', fontWeight: 'bold', width: 'fit-content' }}>
-                    Copy to Clipboard
+      {viewMode === 'copilot' && (
+        // ============================================
+        // MODE 3: SIDE-BY-SIDE (Editor + Live PDF)
+        // ============================================
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '20px', height: '85vh' }}>
+          
+          {/* LEFT: Edit Panel */}
+          <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Sparkles size={18} color="var(--primary)" />
+              <span style={{ fontWeight: 600 }}>Edit Content</span>
+            </div>
+            <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {bullets.map((b, i) => (
+                <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '8px', padding: '8px 12px', background: 'var(--bg-dark)', borderRadius: '6px', borderLeft: '3px solid var(--border)', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text-main)', minWidth: '55px' }}>Original:</span>
+                    <span>{b.original}</span>
+                  </div>
+                  <textarea
+                    value={editedBullets[i] || ''}
+                    onChange={(e) => {
+                      const newB = [...editedBullets];
+                      newB[i] = e.target.value;
+                      setEditedBullets(newB);
+                    }}
+                    style={{
+                      width: '100%',
+                      minHeight: '50px',
+                      padding: '12px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg-dark)',
+                      color: 'var(--text-main)',
+                      fontFamily: 'inherit',
+                      fontSize: '0.9rem',
+                      lineHeight: '1.5',
+                      resize: 'vertical'
+                    }}
+                  />
+                  <button
+                    onClick={() => copyToClipboard(editedBullets[i] || b.optimized)}
+                    style={{ 
+                      background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', 
+                      border: '1px solid rgba(16,185,129,0.3)', padding: '6px 12px', 
+                      borderRadius: '6px', cursor: 'pointer', fontFamily: 'inherit', 
+                      fontWeight: 600, width: 'fit-content', fontSize: '0.8rem'
+                    }}
+                  >
+                    Copy
                   </button>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          </div>
+
+          {/* RIGHT: Live PDF */}
+          <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Eye size={18} color="var(--primary)" />
+              <span style={{ fontWeight: 600 }}>Live PDF Output</span>
+            </div>
+            <div style={{ flex: 1, background: '#4a4a4a' }}>
+              <PDFViewer
+                width="100%"
+                height="100%"
+                showToolbar={false}
+                style={{ border: 'none' }}
+              >
+                <ResumeDocument data={pdfData} />
+              </PDFViewer>
+            </div>
           </div>
 
         </div>
       )}
 
-      {/* Advanced Print Styling injected explicitly for Builder Mode */}
+      {/* Styling */}
       <style>{`
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .spin { animation: spin 1s linear infinite; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
         @media print {
           body { background: #fff !important; color: #000 !important; }
           .no-print { display: none !important; }
